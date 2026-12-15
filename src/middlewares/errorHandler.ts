@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { ZodError } from 'zod';
-import { translate, type TranslationKey } from '../i18n';
+import { isTranslationKey, translate, type Locale, type TranslationKey } from '../i18n';
 import { AppError, type ErrorDetails } from '../utils/AppError';
 import { resolveLocale } from './localeMiddleware';
 
@@ -40,16 +40,19 @@ function isJsonSyntaxError(error: unknown): error is JsonSyntaxError {
   );
 }
 
-function formatZodDetails(error: ZodError): ErrorDetails {
+function formatZodDetails(error: ZodError, locale: Locale): ErrorDetails {
   const details: ErrorDetails = {};
 
   for (const issue of error.issues) {
     const pathKey = issue.path.length > 0 ? issue.path.join('.') : 'root';
+    const localizedMessage = isTranslationKey(issue.message)
+      ? translate(locale, issue.message)
+      : issue.message;
     const existing = details[pathKey];
     if (existing) {
-      existing.push(issue.message);
+      existing.push(localizedMessage);
     } else {
-      details[pathKey] = [issue.message];
+      details[pathKey] = [localizedMessage];
     }
   }
 
@@ -81,7 +84,7 @@ export function errorHandler(
     const body: ErrorResponseBody = {
       message: translate(locale, 'VALIDATION_ERROR'),
       code: 'VALIDATION_ERROR',
-      details: formatZodDetails(err),
+      details: formatZodDetails(err, locale),
     };
     res.status(400).json(body);
     return;

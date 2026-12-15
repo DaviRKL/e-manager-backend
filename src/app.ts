@@ -3,6 +3,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import { env } from './config/env';
 import { errorHandler } from './middlewares/errorHandler';
 import { localeMiddleware } from './middlewares/localeMiddleware';
+import { productRoutes } from './routes/productRoutes';
 import { AppError } from './utils/AppError';
 
 function resolveCorsOrigin(rawOrigin: string): string | string[] | boolean {
@@ -39,6 +40,8 @@ export function createApp(): Express {
   app.get('/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok' });
   });
+
+  app.use('/products', productRoutes);
 
   app.use((_req, _res, next) => {
     next(new AppError(404, 'ROUTE_NOT_FOUND'));

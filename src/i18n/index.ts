@@ -10,6 +10,13 @@ const dictionaries: Record<Locale, TranslationDictionary> = {
 };
 
 /**
+ * Checks whether a string corresponds to a known i18n translation key.
+ */
+export function isTranslationKey(value: string): value is TranslationKey {
+  return Object.prototype.hasOwnProperty.call(ptBr, value);
+}
+
+/**
  * Resolves a localized message string for the given locale and translation key.
  */
 export function translate(locale: Locale, key: TranslationKey): string {
