@@ -1,11 +1,11 @@
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { enUs } from '../src/i18n/en-us';
 import { ptBr } from '../src/i18n/pt-br';
 import { Product } from '../src/models/Product';
+import { setupTestDb } from './helpers/testDb';
 
 interface ProductResponse {
   _id: string;
@@ -45,25 +45,10 @@ const formatBrl = (value: number): string =>
   }).format(value);
 
 describe('Products API Integration Tests', () => {
-  let mongoServer: MongoMemoryServer;
+  setupTestDb();
 
-  beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
-    await mongoose.connect(mongoServer.getUri());
-    await Product.syncIndexes();
-  }, 60_000);
-
-  beforeEach(async () => {
-    await Product.deleteMany({});
-  });
-
-  afterAll(async () => {
-    await mongoose.disconnect();
-    await mongoServer.stop();
-  });
-
-  describe('POST /products', () => {
-    it('should create a product (201), normalize SKU, default minStock to 5, and include virtuals', async () => {
+  describe('POST /products (RN1–RN6)', () => {
+    it('should create a product (201), normalize SKU, default minStock to 5, and expose BRL formattedPrice & isLowStock', async () => {
       const response = await request(app).post('/products').send({
         sku: '  kb-mech-01  ',
         name: 'Teclado Mecânico RGB',
@@ -80,13 +65,32 @@ describe('Products API Integration Tests', () => {
       expect(body.category).toBe('Peripherals');
       expect(body.price).toBe(129.9);
       expect(body.formattedPrice).toBe(formatBrl(129.9));
+      expect(body.formattedPrice).toMatch(/^R\$\s?129,90$/);
       expect(body.quantity).toBe(12);
       expect(body.minStock).toBe(5);
       expect(body.isLowStock).toBe(false);
       expect(body._id).toBeDefined();
     });
 
-    it('should return 409 Conflict with localized message on duplicate SKU', async () => {
+    it('should allow quantity = 0 (RN4) and flag isLowStock = true when quantity <= minStock (RN5)', async () => {
+      const response = await request(app).post('/products').send({
+        sku: 'ZERO-STOCK-01',
+        name: 'USB-C Adapter',
+        category: 'Accessories',
+        price: 49.9,
+        quantity: 0,
+        minStock: 2,
+      });
+
+      const body = response.body as ProductResponse;
+
+      expect(response.status).toBe(201);
+      expect(body.quantity).toBe(0);
+      expect(body.minStock).toBe(2);
+      expect(body.isLowStock).toBe(true);
+    });
+
+    it('should return 409 Conflict with localized message on duplicate SKU (RN2, RN6)', async () => {
       await request(app).post('/products').send({
         sku: 'SKU-100',
         name: 'Mouse Gamer',
@@ -127,7 +131,7 @@ describe('Products API Integration Tests', () => {
       });
     });
 
-    it('should return 400 Bad Request for invalid payloads (price <= 0, negative/float quantity, missing sku)', async () => {
+    it('should return 400 Bad Request for RN3/RN4/RN5 payload violations in pt-br and en-us', async () => {
       const ptRes = await request(app).post('/products').send({
         sku: '   ',
         name: 'AB',
@@ -154,6 +158,7 @@ describe('Products API Integration Tests', () => {
         category: 'Electronics',
         price: -15,
         quantity: -3,
+        minStock: 2.5,
       });
 
       const enBody = enRes.body as ErrorResponse;
@@ -162,10 +167,11 @@ describe('Products API Integration Tests', () => {
       expect(enBody.message).toBe(enUs.VALIDATION_ERROR);
       expect(enBody.details?.price).toContain(enUs.PRODUCT_PRICE_POSITIVE);
       expect(enBody.details?.quantity).toContain(enUs.PRODUCT_QUANTITY_MIN);
+      expect(enBody.details?.minStock).toContain(enUs.PRODUCT_MIN_STOCK_INT);
     });
   });
 
-  describe('GET /products & GET /products/low-stock', () => {
+  describe('GET /products & GET /products/low-stock (RF5–RF7, RN5)', () => {
     beforeEach(async () => {
       await Product.create([
         {
@@ -186,7 +192,7 @@ describe('Products API Integration Tests', () => {
         },
         {
           sku: 'KEY-01',
-          name: 'Keyboard Compact',
+          name: 'Keyboard Compact (Pro)',
           category: 'Peripherals',
           price: 250,
           quantity: 15,
@@ -211,7 +217,7 @@ describe('Products API Integration Tests', () => {
       ]);
     });
 
-    it('should return paginated products with meta (200 OK)', async () => {
+    it('should return paginated products with meta (200 OK) and reject invalid pagination params (400)', async () => {
       const page1Res = await request(app).get('/products?page=1&limit=2');
       const page1 = page1Res.body as PaginatedProductsResponse;
 
@@ -235,22 +241,30 @@ describe('Products API Integration Tests', () => {
         limit: 2,
         totalPages: 3,
       });
+
+      const invalidPageRes = await request(app).get('/products?page=0&limit=101&lang=en-us');
+      const invalidPageBody = invalidPageRes.body as ErrorResponse;
+      expect(invalidPageRes.status).toBe(400);
+      expect(invalidPageBody.code).toBe('VALIDATION_ERROR');
+      expect(invalidPageBody.message).toBe(enUs.VALIDATION_ERROR);
+      expect(invalidPageBody.details?.page).toContain(enUs.INVALID_QUERY_PAGINATION);
+      expect(invalidPageBody.details?.limit).toContain(enUs.INVALID_QUERY_PAGINATION);
     });
 
-    it('should filter by search (name or sku) and category', async () => {
-      const searchRes = await request(app).get('/products?search=mon-2');
-      const searchBody = searchRes.body as PaginatedProductsResponse;
+    it('should filter by search (name or sku, including regex special chars), category, and combined filters', async () => {
+      const skuSearchRes = await request(app).get('/products?search=mon-2');
+      const skuSearchBody = skuSearchRes.body as PaginatedProductsResponse;
 
-      expect(searchRes.status).toBe(200);
-      expect(searchBody.meta.total).toBe(2);
-      expect(searchBody.data.map((item) => item.sku).sort()).toEqual(['MON-24', 'MON-27']);
+      expect(skuSearchRes.status).toBe(200);
+      expect(skuSearchBody.meta.total).toBe(2);
+      expect(skuSearchBody.data.map((item) => item.sku).sort()).toEqual(['MON-24', 'MON-27']);
 
-      const nameSearchRes = await request(app).get('/products?search=wireless');
-      const nameSearchBody = nameSearchRes.body as PaginatedProductsResponse;
+      const specialCharSearchRes = await request(app).get('/products?search=(Pro)');
+      const specialCharSearchBody = specialCharSearchRes.body as PaginatedProductsResponse;
 
-      expect(nameSearchRes.status).toBe(200);
-      expect(nameSearchBody.meta.total).toBe(1);
-      expect(nameSearchBody.data[0]?.sku).toBe('MOU-02');
+      expect(specialCharSearchRes.status).toBe(200);
+      expect(specialCharSearchBody.meta.total).toBe(1);
+      expect(specialCharSearchBody.data[0]?.sku).toBe('KEY-01');
 
       const categoryRes = await request(app).get('/products?category=peripherals');
       const categoryBody = categoryRes.body as PaginatedProductsResponse;
@@ -258,6 +272,13 @@ describe('Products API Integration Tests', () => {
       expect(categoryRes.status).toBe(200);
       expect(categoryBody.meta.total).toBe(2);
       expect(categoryBody.data.every((item) => item.category === 'Peripherals')).toBe(true);
+
+      const combinedRes = await request(app).get('/products?category=peripherals&lowStock=true');
+      const combinedBody = combinedRes.body as PaginatedProductsResponse;
+
+      expect(combinedRes.status).toBe(200);
+      expect(combinedBody.meta.total).toBe(1);
+      expect(combinedBody.data[0]?.sku).toBe('MOU-02');
     });
 
     it('should handle empty filter query strings gracefully', async () => {
@@ -299,7 +320,7 @@ describe('Products API Integration Tests', () => {
   });
 
   describe('GET /products/:id, PUT /products/:id, DELETE /products/:id', () => {
-    it('should fetch, update, and delete a product cleanly', async () => {
+    it('should execute full CRUD lifecycle and update virtuals accurately', async () => {
       const createRes = await request(app).post('/products').send({
         sku: 'DESK-01',
         name: 'Standing Desk',
@@ -310,6 +331,7 @@ describe('Products API Integration Tests', () => {
       });
       const created = createRes.body as ProductResponse;
       expect(createRes.status).toBe(201);
+      expect(created.isLowStock).toBe(false);
 
       const getRes = await request(app).get(`/products/${created._id}`);
       expect(getRes.status).toBe(200);
@@ -379,14 +401,22 @@ describe('Products API Integration Tests', () => {
       });
     });
 
-    it('should return 400 Bad Request for malformed ObjectId and 404 Not Found for non-existent ObjectId', async () => {
+    it('should return 400 Bad Request for malformed ObjectId and 404 Not Found for non-existent ObjectId in both locales', async () => {
       const nonExistentId = new mongoose.Types.ObjectId().toString();
 
-      const invalidGet = await request(app).get('/products/not-a-valid-id?lang=en-us');
-      const invalidGetBody = invalidGet.body as ErrorResponse;
-      expect(invalidGet.status).toBe(400);
-      expect(invalidGetBody.code).toBe('VALIDATION_ERROR');
-      expect(invalidGetBody.details?.id).toContain(enUs.INVALID_PRODUCT_ID);
+      const invalidGetEn = await request(app).get('/products/not-a-valid-id?lang=en-us');
+      const invalidGetEnBody = invalidGetEn.body as ErrorResponse;
+      expect(invalidGetEn.status).toBe(400);
+      expect(invalidGetEnBody.code).toBe('VALIDATION_ERROR');
+      expect(invalidGetEnBody.message).toBe(enUs.VALIDATION_ERROR);
+      expect(invalidGetEnBody.details?.id).toContain(enUs.INVALID_PRODUCT_ID);
+
+      const invalidGetPt = await request(app).get('/products/not-a-valid-id');
+      const invalidGetPtBody = invalidGetPt.body as ErrorResponse;
+      expect(invalidGetPt.status).toBe(400);
+      expect(invalidGetPtBody.code).toBe('VALIDATION_ERROR');
+      expect(invalidGetPtBody.message).toBe(ptBr.VALIDATION_ERROR);
+      expect(invalidGetPtBody.details?.id).toContain(ptBr.INVALID_PRODUCT_ID);
 
       const invalidPut = await request(app).put('/products/123').send({
         sku: 'X-1',
@@ -400,7 +430,9 @@ describe('Products API Integration Tests', () => {
       const invalidDelete = await request(app).delete('/products/123');
       expect(invalidDelete.status).toBe(400);
 
-      const missingGet = await request(app).get(`/products/${nonExistentId}?lang=en-us`);
+      const missingGet = await request(app)
+        .get(`/products/${nonExistentId}`)
+        .set('Accept-Language', 'en-US');
       expect(missingGet.status).toBe(404);
       expect(missingGet.body).toEqual({
         message: enUs.PRODUCT_NOT_FOUND,

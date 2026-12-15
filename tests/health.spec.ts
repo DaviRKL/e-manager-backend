@@ -1,7 +1,7 @@
 import express, { type Express } from 'express';
 import mongoose from 'mongoose';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { app } from '../src/app';
 import { enUs } from '../src/i18n/en-us';
@@ -48,6 +48,10 @@ function createErrorTestApp(): Express {
       keyPattern: { sku: 1 },
     });
     next(duplicateError);
+  });
+
+  testApp.get('/test/unexpected-error', (_req, _res, next) => {
+    next(new Error('Unexpected database failure'));
   });
 
   testApp.use(errorHandler);
@@ -191,6 +195,27 @@ describe('Health Check & i18n Error Smoke Tests', () => {
         message: enUs.DUPLICATE_SKU,
         code: 'DUPLICATE_SKU',
       });
+    });
+
+    it('should translate unexpected errors into 500 INTERNAL_SERVER_ERROR in pt-br and en-us', async () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      const ptRes = await request(testApp).get('/test/unexpected-error');
+      const enRes = await request(testApp).get('/test/unexpected-error?lang=en-us');
+
+      expect(ptRes.status).toBe(500);
+      expect(ptRes.body).toEqual({
+        message: ptBr.INTERNAL_SERVER_ERROR,
+        code: 'INTERNAL_SERVER_ERROR',
+      });
+
+      expect(enRes.status).toBe(500);
+      expect(enRes.body).toEqual({
+        message: enUs.INTERNAL_SERVER_ERROR,
+        code: 'INTERNAL_SERVER_ERROR',
+      });
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
     });
   });
 });

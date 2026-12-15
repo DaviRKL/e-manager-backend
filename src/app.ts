@@ -1,6 +1,8 @@
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
+import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
+import { swaggerDocument } from './config/swagger';
 import { errorHandler } from './middlewares/errorHandler';
 import { localeMiddleware } from './middlewares/localeMiddleware';
 import { productRoutes } from './routes/productRoutes';
@@ -40,6 +42,18 @@ export function createApp(): Express {
   app.get('/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok' });
   });
+
+  app.get('/docs.json', (_req: Request, res: Response) => {
+    res.status(200).json(swaggerDocument);
+  });
+
+  app.use(
+    '/docs',
+    swaggerUi.serveWithOptions({ redirect: false }),
+    swaggerUi.setup(swaggerDocument, {
+      customSiteTitle: 'e-manager API Docs',
+    }),
+  );
 
   app.use('/products', productRoutes);
 
