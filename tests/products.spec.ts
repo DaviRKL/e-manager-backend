@@ -319,6 +319,81 @@ describe('Products API Integration Tests', () => {
     });
   });
 
+  describe('GET /products/most-expensive', () => {
+    beforeEach(async () => {
+      const baseCreatedAt = new Date('2026-01-01T00:00:00.000Z');
+      await Product.create(
+        Array.from({ length: 12 }, (_, index) => {
+          const createdAt = new Date(baseCreatedAt.getTime() + index * 1000);
+          return {
+            sku: `EXP-${String(index + 1).padStart(2, '0')}`,
+            name: `Expensive Product ${index + 1}`,
+            category: 'Electronics',
+            price: index < 2 ? 200 : 200 - index,
+            quantity: index === 1 ? 0 : 10,
+            minStock: 5,
+            createdAt,
+            updatedAt: createdAt,
+          };
+        }),
+      );
+    });
+
+    it('should return the top 10 sorted by price then createdAt, with virtuals and no pagination wrapper', async () => {
+      const response = await request(app).get('/products/most-expensive');
+      const products = response.body as ProductResponse[];
+
+      expect(response.status).toBe(200);
+      expect(products).toHaveLength(10);
+      expect(products.map((product) => product.sku)).toEqual([
+        'EXP-02',
+        'EXP-01',
+        'EXP-03',
+        'EXP-04',
+        'EXP-05',
+        'EXP-06',
+        'EXP-07',
+        'EXP-08',
+        'EXP-09',
+        'EXP-10',
+      ]);
+      expect(products[0]?.formattedPrice).toBe(formatBrl(200));
+      expect(products[0]?.isLowStock).toBe(true);
+      expect(products[1]?.isLowStock).toBe(false);
+    });
+
+    it('should honor a custom limit', async () => {
+      const response = await request(app).get('/products/most-expensive?limit=5');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toHaveLength(5);
+      expect(response.body.map((product: ProductResponse) => product.sku)).toEqual([
+        'EXP-02',
+        'EXP-01',
+        'EXP-03',
+        'EXP-04',
+        'EXP-05',
+      ]);
+    });
+
+    it.each(['0', '-3', 'abc', '51'])('should reject invalid limit %s with 400', async (limit) => {
+      const response = await request(app).get(`/products/most-expensive?limit=${limit}`);
+      const body = response.body as ErrorResponse;
+
+      expect(response.status).toBe(400);
+      expect(body.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('should return an empty array when there are no products', async () => {
+      await Product.deleteMany({});
+
+      const response = await request(app).get('/products/most-expensive');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual([]);
+    });
+  });
+
   describe('GET /products/:id, PUT /products/:id, DELETE /products/:id', () => {
     it('should execute full CRUD lifecycle and update virtuals accurately', async () => {
       const createRes = await request(app).post('/products').send({

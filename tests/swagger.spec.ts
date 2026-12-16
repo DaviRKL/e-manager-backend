@@ -17,6 +17,7 @@ describe('Swagger / OpenAPI 3.0 Documentation', () => {
     expect(spec.paths['/products']?.post).toBeDefined();
     expect(spec.paths['/products']?.get).toBeDefined();
     expect(spec.paths['/products/low-stock']?.get).toBeDefined();
+    expect(spec.paths['/products/most-expensive']?.get).toBeDefined();
     expect(spec.paths['/products/{id}']?.get).toBeDefined();
     expect(spec.paths['/products/{id}']?.put).toBeDefined();
     expect(spec.paths['/products/{id}']?.delete).toBeDefined();
@@ -30,6 +31,7 @@ describe('Swagger / OpenAPI 3.0 Documentation', () => {
     expect(spec.components.parameters.AcceptLanguageHeader).toBeDefined();
     expect(spec.components.parameters.PageParam).toBeDefined();
     expect(spec.components.parameters.LimitParam).toBeDefined();
+    expect(spec.components.parameters.MostExpensiveLimitParam).toBeDefined();
     expect(spec.components.parameters.SearchParam).toBeDefined();
     expect(spec.components.parameters.CategoryParam).toBeDefined();
     expect(spec.components.parameters.LowStockParam).toBeDefined();
@@ -45,6 +47,34 @@ describe('Swagger / OpenAPI 3.0 Documentation', () => {
     expect(getByIdResponses?.['400']).toBeDefined();
     expect(getByIdResponses?.['404']).toBeDefined();
     expect(getByIdResponses?.['500']).toBeDefined();
+
+    const mostExpensiveOperation = spec.paths['/products/most-expensive']?.get;
+    expect(mostExpensiveOperation?.parameters).toEqual([
+      { $ref: '#/components/parameters/LangQueryParam' },
+      { $ref: '#/components/parameters/AcceptLanguageHeader' },
+      { $ref: '#/components/parameters/MostExpensiveLimitParam' },
+    ]);
+    expect(mostExpensiveOperation?.responses['200']).toBeDefined();
+    expect(mostExpensiveOperation?.responses['400']).toBeDefined();
+    expect(mostExpensiveOperation?.responses['500']).toBeDefined();
+    expect(mostExpensiveOperation?.responses['200']).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/Product' },
+          },
+        },
+      },
+    });
+    expect(
+      spec.components.parameters.MostExpensiveLimitParam?.schema,
+    ).toEqual({
+      type: 'integer',
+      minimum: 1,
+      maximum: 50,
+      default: 10,
+    });
   });
 
   it('GET /docs should render Swagger UI HTML with 200 OK', async () => {

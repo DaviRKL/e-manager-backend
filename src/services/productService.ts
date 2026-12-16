@@ -4,6 +4,7 @@ import type {
   CreateProductInput,
   ListProductsQuery,
   LowStockQuery,
+  MostExpensiveProductsQuery,
   UpdateProductInput,
 } from '../schemas/productSchema';
 import { AppError } from '../utils/AppError';
@@ -91,6 +92,15 @@ export async function listLowStockProducts(query: LowStockQuery): Promise<Pagina
     limit: query.limit,
     lowStock: true,
   });
+}
+
+/**
+ * Lists the most expensive products, with the most recently created first for equal prices.
+ */
+export async function listMostExpensiveProducts(
+  query: MostExpensiveProductsQuery,
+): Promise<ProductDocument[]> {
+  return Product.find().sort({ price: -1, createdAt: -1 }).limit(query.limit);
 }
 
 /**

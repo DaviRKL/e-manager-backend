@@ -79,8 +79,18 @@ export const lowStockQuerySchema = z.object({
   limit: paginationLimitSchema,
 });
 
+export const mostExpensiveProductsQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int('INVALID_QUERY_PAGINATION')
+    .min(1, 'INVALID_QUERY_PAGINATION')
+    .max(50, 'INVALID_QUERY_PAGINATION')
+    .default(10),
+});
+
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 export type ProductIdParams = z.infer<typeof productIdParamsSchema>;
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
 export type LowStockQuery = z.infer<typeof lowStockQuerySchema>;
+export type MostExpensiveProductsQuery = z.infer<typeof mostExpensiveProductsQuerySchema>;

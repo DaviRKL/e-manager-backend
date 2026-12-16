@@ -5,6 +5,7 @@ import {
   createProductSchema,
   listProductsQuerySchema,
   lowStockQuerySchema,
+  mostExpensiveProductsQuerySchema,
   productIdParamsSchema,
   updateProductSchema,
 } from '../schemas/productSchema';
@@ -65,6 +66,26 @@ productRoutes.get(
   '/low-stock',
   validateRequest({ query: lowStockQuerySchema }),
   productController.listLowStockProducts,
+);
+
+/**
+ * @openapi
+ * /products/most-expensive:
+ *   get:
+ *     summary: List the most expensive products
+ *     tags: [Products]
+ *     responses:
+ *       200:
+ *         description: Unpaginated list of the most expensive products
+ *       400:
+ *         description: Invalid limit
+ *       500:
+ *         description: Internal server error
+ */
+productRoutes.get(
+  '/most-expensive',
+  validateRequest({ query: mostExpensiveProductsQuerySchema }),
+  productController.listMostExpensiveProducts,
 );
 
 /**

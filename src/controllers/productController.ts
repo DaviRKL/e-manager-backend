@@ -3,6 +3,7 @@ import {
   createProductSchema,
   listProductsQuerySchema,
   lowStockQuerySchema,
+  mostExpensiveProductsQuerySchema,
   productIdParamsSchema,
   updateProductSchema,
 } from '../schemas/productSchema';
@@ -54,6 +55,23 @@ export async function listLowStockProducts(
     const query = lowStockQuerySchema.parse(req.query);
     const result = await productService.listLowStockProducts(query);
     res.status(200).json(result);
+  } catch (error: unknown) {
+    next(error);
+  }
+}
+
+/**
+ * Handles `GET /products/most-expensive`.
+ */
+export async function listMostExpensiveProducts(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const query = mostExpensiveProductsQuerySchema.parse(req.query);
+    const products = await productService.listMostExpensiveProducts(query);
+    res.status(200).json(products);
   } catch (error: unknown) {
     next(error);
   }

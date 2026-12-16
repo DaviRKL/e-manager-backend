@@ -217,6 +217,33 @@ export const swaggerDocument: OpenApiDocument = {
         },
       },
     },
+    '/products/most-expensive': {
+      get: {
+        tags: ['Products'],
+        summary: 'List the most expensive products',
+        description:
+          'Returns an unpaginated array of products sorted by price descending, then creation date descending. The limit defaults to 10 and can be set from 1 to 50.',
+        parameters: [
+          ...i18nParameters,
+          { $ref: '#/components/parameters/MostExpensiveLimitParam' },
+        ],
+        responses: {
+          '200': {
+            description: 'Unpaginated list of the most expensive products',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'array',
+                  items: { $ref: '#/components/schemas/Product' },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequestError' },
+          '500': { $ref: '#/components/responses/InternalServerError' },
+        },
+      },
+    },
     '/products/{id}': {
       get: {
         tags: ['Products'],
@@ -519,6 +546,18 @@ export const swaggerDocument: OpenApiDocument = {
           type: 'integer',
           minimum: 1,
           maximum: 100,
+          default: 10,
+        },
+      },
+      MostExpensiveLimitParam: {
+        name: 'limit',
+        in: 'query',
+        required: false,
+        description: 'Maximum number of products to return (1-50)',
+        schema: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 50,
           default: 10,
         },
       },
